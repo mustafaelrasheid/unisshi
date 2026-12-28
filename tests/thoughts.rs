@@ -99,3 +99,22 @@ fn today_reports_failure_when_it_refuses_to_overwrite() {
 	assert!(String::from_utf8_lossy(&output.stderr).contains("--overwrite"));
 	assert_eq!(output.status.code(), Some(1));
 }
+
+#[test]
+fn new_thoughts_escape_the_timestamp_not_the_thought_text() {
+	let home = TestHome::new();
+	home.run("today", "Synthetic\n");
+	home.run("thought", "Another\n");
+	home.run("thought", "A multi-word entry & note\n");
+
+	let report = home.report();
+	let lines: Vec<_> = report.lines().skip(1).collect();
+	assert_eq!(lines.len(), 3);
+	for (line, expected) in lines.iter().zip(["Synthetic", "Another", "A multi-word entry & note"]) {
+		let entry = line.strip_prefix("\\[").expect("timestamp must not begin a Markdown reference definition");
+		let (timestamp, thought) = entry.split_once("]: ").unwrap();
+		assert_eq!(timestamp.len(), 5);
+		assert_eq!(&timestamp[2..3], ":");
+		assert_eq!(thought, expected);
+	}
+}

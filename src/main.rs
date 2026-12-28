@@ -85,7 +85,8 @@ fn get_thought() -> Option<String> {
 	let timestamp = Local::now()
 		.format("%H:%M")
 		.to_string();
-	let result = format!("[{}]: {}\n", timestamp, text);
+	// Escape the generated opening bracket so Markdown cannot treat this as a link definition.
+	let result = format!("\\[{}]: {}\n", timestamp, text);
 
 	return Some(result);
 }
