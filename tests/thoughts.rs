@@ -101,17 +101,23 @@ fn today_reports_failure_when_it_refuses_to_overwrite() {
 }
 
 #[test]
-fn new_thoughts_escape_the_timestamp_not_the_thought_text() {
+fn single_word_thoughts_get_a_marker_but_other_thoughts_do_not() {
 	let home = TestHome::new();
-	home.run("today", "Synthetic\n");
+	home.run("today", "  Synthetic  \n");
+	let initial = home.report();
 	home.run("thought", "Another\n");
+	home.run("thought", "&\n");
+	home.run("thought", "Already &\n");
+	home.run("thought", "Two\twords\n");
 	home.run("thought", "A multi-word entry & note\n");
 
 	let report = home.report();
+	assert!(report.starts_with(&initial));
 	let lines: Vec<_> = report.lines().skip(1).collect();
-	assert_eq!(lines.len(), 3);
-	for (line, expected) in lines.iter().zip(["Synthetic", "Another", "A multi-word entry & note"]) {
-		let entry = line.strip_prefix("\\[").expect("timestamp must not begin a Markdown reference definition");
+	let expected = ["Synthetic &", "Another &", "& &", "Already &", "Two\twords", "A multi-word entry & note"];
+	assert_eq!(lines.len(), expected.len());
+	for (line, expected) in lines.iter().zip(expected) {
+		let entry = line.strip_prefix("[").expect("timestamp format should be unchanged");
 		let (timestamp, thought) = entry.split_once("]: ").unwrap();
 		assert_eq!(timestamp.len(), 5);
 		assert_eq!(&timestamp[2..3], ":");
