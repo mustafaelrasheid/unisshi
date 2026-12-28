@@ -76,6 +76,75 @@ fn handle_queries(queries: Option<&[Query]>, report: &mut String) {
 	report.push_str("\n");
 }
 
+fn delimited_end(text: &str, open: char, close: char) -> Option<usize> {
+	let mut chars = text.char_indices().peekable();
+	if chars.next()?.1 != open {
+		return None;
+	}
+
+	while let Some((index, ch)) = chars.next() {
+		if ch == '\\' && chars.peek().is_some_and(|(_, next)| next.is_ascii_punctuation()) {
+			chars.next();
+		} else if ch == close {
+			return Some(index + ch.len_utf8());
+		} else if ch == open {
+			return None;
+		}
+	}
+	return None;
+}
+
+fn reference_destination_end(text: &str) -> Option<usize> {
+	if text.starts_with('<') {
+		return delimited_end(text, '<', '>');
+	}
+	let mut chars = text.char_indices().peekable();
+	let mut depth = 0;
+	while let Some((index, ch)) = chars.next() {
+		if ch.is_whitespace() {
+			return (depth == 0 && index > 0).then_some(index);
+		}
+		if ch.is_ascii_control() {
+			return None;
+		}
+		if ch == '\\' && chars.peek().is_some_and(|(_, next)| next.is_ascii_punctuation()) {
+			chars.next();
+		} else if ch == '(' {
+			depth += 1;
+		} else if ch == ')' {
+			if depth == 0 {
+				return None;
+			}
+			depth -= 1;
+		}
+	}
+	return (depth == 0).then_some(text.len());
+}
+
+fn thought_needs_marker(text: &str) -> bool {
+	if text.split_whitespace().count() == 1 {
+		return true;
+	}
+	let Some(end) = reference_destination_end(text) else {
+		return false;
+	};
+	let rest = &text[end..];
+	if rest.is_empty() {
+		return true;
+	}
+	if !rest.starts_with(char::is_whitespace) {
+		return false;
+	}
+	let title = rest.trim();
+	let (open, close) = match title.chars().next() {
+		Some('"') => ('"', '"'),
+		Some('\'') => ('\'', '\''),
+		Some('(') => ('(', ')'),
+		_ => return false,
+	};
+	return delimited_end(title, open, close) == Some(title.len());
+}
+
 fn get_thought() -> Option<String> {
 	let text = input("Any thoughts?")
 		.expect_or_exit("Failed to get input");
@@ -85,7 +154,7 @@ fn get_thought() -> Option<String> {
 	let timestamp = Local::now()
 		.format("%H:%M")
 		.to_string();
-	let suffix = if text.split_whitespace().count() == 1 { " &" } else { "" };
+	let suffix = if thought_needs_marker(&text) { " &" } else { "" };
 	let result = format!("[{}]: {}{}\n", timestamp, text, suffix);
 
 	return Some(result);

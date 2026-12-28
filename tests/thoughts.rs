@@ -124,3 +124,34 @@ fn single_word_thoughts_get_a_marker_but_other_thoughts_do_not() {
 		assert_eq!(thought, expected);
 	}
 }
+
+#[test]
+fn reference_titles_and_angle_destinations_get_a_marker() {
+	let cases = [
+		("Something (good)", true),
+		("Really \"not\"", true),
+		("Copy 'cat'", true),
+		("URL  \"Optional Title Here\"", true),
+		("Word\t(title)", true),
+		(r#"Word "a \"quote\" here""#, true),
+		(r"Word (escaped \(title\))", true),
+		("<some path>", true),
+		("<some path> 'Title here'", true),
+		("http://example.com/(a) \"Title\"", true),
+		("Word (nested (title))", false),
+		("Word \"title\" trailing", false),
+		("Word two words", false),
+		("Word \"unfinished", false),
+		("Word 'one' 'two'", false),
+		("bad) \"title\"", false),
+		("bad( \"title\"", false),
+		("<some <path>", false),
+		("<some path> trailing words", false),
+	];
+	for (thought, needs_marker) in cases {
+		let home = TestHome::new();
+		home.run("today", &format!("{thought}\n"));
+		let suffix = if needs_marker { " &" } else { "" };
+		assert!(home.report().ends_with(&format!("]: {thought}{suffix}\n")), "{thought}: {}", home.report());
+	}
+}
