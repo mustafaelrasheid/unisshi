@@ -85,7 +85,6 @@ fn get_thought() -> Option<String> {
 	let timestamp = Local::now()
 		.format("%H:%M")
 		.to_string();
-	// A single-word thought otherwise looks like a Markdown reference definition.
 	let suffix = if text.split_whitespace().count() == 1 { " &" } else { "" };
 	let result = format!("[{}]: {}{}\n", timestamp, text, suffix);
 
