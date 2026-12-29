@@ -89,8 +89,7 @@ fn thought_needs_marker(text: &str) -> bool {
 	} {
 		let before_close = &text[..text.len() - 1];
 		let Some((index, _)) = before_close.char_indices().rev().find(|&(index, ch)| {
-			ch == open && before_close[..index].bytes().rev()
-				.take_while(|&byte| byte == b'\\').count() % 2 == 0
+			ch == open && !before_close[..index].ends_with('\\')
 		}) else {
 			return true;
 		};
