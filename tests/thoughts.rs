@@ -19,7 +19,7 @@ impl TestHome {
 		Self(path)
 	}
 
-	fn run(&self, command: &str, input: &str) {
+	fn run(&self, command: &str, input: &str) -> std::process::Output {
 		let mut child = Command::new(env!("CARGO_BIN_EXE_unisshi"))
 			.arg(command)
 			.env_clear()
@@ -31,6 +31,7 @@ impl TestHome {
 		child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
 		let output = child.wait_with_output().unwrap();
 		assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+		output
 	}
 
 	fn report(&self) -> String {
@@ -98,6 +99,27 @@ fn today_reports_failure_when_it_refuses_to_overwrite() {
 	assert_eq!(home.report(), original);
 	assert!(String::from_utf8_lossy(&output.stderr).contains("--overwrite"));
 	assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
+fn duplicate_check_items_warn_without_blocking_today_or_recheck() {
+	let home = TestHome::new();
+	fs::write(
+		home.0.join("diary/template.json"),
+		r#"{"checks":[
+			{"prompt":"Morning?","item":"Water","expected":true},
+			{"prompt":"Evening?","item":" Water ","expected":true}
+		]}"#,
+	).unwrap();
+
+	let today = home.run("today", "n\ny\n\n");
+	assert!(home.report().contains("[ ] Water\n"));
+	let recheck = home.run("recheck", "y\n");
+	assert!(home.report().contains("All checks covered."));
+	for output in [today, recheck] {
+		let warning = String::from_utf8_lossy(&output.stderr);
+		assert!(warning.contains("duplicate check item \"Water\""), "{warning}");
+	}
 }
 
 #[test]

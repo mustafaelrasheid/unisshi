@@ -2,6 +2,7 @@ mod args;
 mod utils;
 mod template;
 
+use std::collections::HashSet;
 use std::fs::{write, read_to_string, create_dir_all};
 use std::env::var;
 use std::process::exit;
@@ -102,7 +103,18 @@ fn get_template(diary_dir: &str) -> Option<Template> {
 		Err(error) if error.kind() == ErrorKind::NotFound => return None,
 		result => result.expect_or_exit("Failed to read template file"),
 	};
-	serde_json::from_str(&contents).expect_or_exit("Failed to parse template file")
+	let template: Option<Template> = serde_json::from_str(&contents)
+		.expect_or_exit("Failed to parse template file");
+	if let Some(Template { checks: Some(checks), .. }) = &template {
+		let mut seen = HashSet::new();
+		for check in checks {
+			let item = check.item.trim();
+			if !seen.insert(item) {
+				eprintln!("Warning: duplicate check item {item:?} in template.json");
+			}
+		}
+	}
+	template
 }
 
 fn get_report(diary_dir: &str, current_date: &str) -> Result<String, IOError> {
