@@ -15,9 +15,13 @@ the day, and log internal thoughts in easy-to-map formats.
 - To add checks, create an array in `template.json` called `checks` with each
   item being a Check item, a Check containing three
   fields: `item` (String), `expected` (bool), and `prompt` (String).
-  NOTE: the `item` feild acts as an identifier, and changing it might lead
-  to a broken diary. It also shouldn't contain newlines like `"did this\n"`
-  or trimable characters in either start or end.
+  Use a unique `item` for each check. Avoid newlines and surrounding whitespace.
+  `today` and `recheck` warn if two items match after trimming whitespace.
+  Both commands continue, and `recheck` uses the first matching check.
+  Renaming an item may prevent `recheck` from finding it in an existing diary.
 - To add queries, create an array in `template.json` called `queries` with
   each item being a Query item, each Query containing two fields:
   `item` (String), `prompt` (String).
+- Unknown or duplicate fields in the template, checks or queries are errors.
+  If the template cannot be read or parsed, `today` and `recheck` stop before
+  changing the report. You can still run `today` without a template file.

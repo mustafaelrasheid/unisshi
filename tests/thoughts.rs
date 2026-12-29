@@ -19,7 +19,7 @@ impl TestHome {
 		Self(path)
 	}
 
-	fn run(&self, command: &str, input: &str) {
+	fn run(&self, command: &str, input: &str) -> std::process::Output {
 		let mut child = Command::new(env!("CARGO_BIN_EXE_unisshi"))
 			.arg(command)
 			.env_clear()
@@ -31,6 +31,7 @@ impl TestHome {
 		child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
 		let output = child.wait_with_output().unwrap();
 		assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+		output
 	}
 
 	fn report(&self) -> String {
@@ -101,6 +102,65 @@ fn today_reports_failure_when_it_refuses_to_overwrite() {
 }
 
 #[test]
+fn duplicate_check_items_warn_without_blocking_today_or_recheck() {
+	let home = TestHome::new();
+	fs::write(
+		home.0.join("diary/template.json"),
+		r#"{"checks":[
+			{"prompt":"Morning?","item":"Water","expected":true},
+			{"prompt":"Evening?","item":" Water ","expected":true}
+		]}"#,
+	).unwrap();
+
+	let today = home.run("today", "n\ny\n\n");
+	assert!(home.report().contains("[ ] Water\n"));
+	let recheck = home.run("recheck", "y\n");
+	assert!(home.report().contains("All checks covered."));
+	for output in [today, recheck] {
+		let warning = String::from_utf8_lossy(&output.stderr);
+		assert!(warning.contains("duplicate check item \"Water\""), "{warning}");
+	}
+}
+
+#[test]
+fn invalid_templates_do_not_overwrite_todays_report() {
+	let home = TestHome::new();
+	home.run("today", "Keep this entry\n");
+	let original = home.report();
+	let answer = home.0.join("answer");
+	fs::write(&answer, "\n\n\n").unwrap();
+
+	let cases: &[(&[u8], &str)] = &[
+		(br#"{"cheks":[]}"#, "unknown field `cheks`"),
+		(
+			br#"{"checks":[{"prompt":"A?","item":"A","expected":true,"extra":1}]}"#,
+			"unknown field `extra`",
+		),
+		(
+			br#"{"queries":[{"prompt":"B?","item":"B","typo":1}]}"#,
+			"unknown field `typo`",
+		),
+		(br#"{"checks":[],"checks":[]}"#, "duplicate field `checks`"),
+		(b"{", "Failed to parse template file"),
+		(b"\xff", "Failed to read template file"),
+	];
+	for &(contents, expected) in cases {
+		fs::write(home.0.join("diary/template.json"), contents).unwrap();
+		let output = Command::new(env!("CARGO_BIN_EXE_unisshi"))
+			.args(["today", "--overwrite"])
+			.env_clear()
+			.env("HOME", &home.0)
+			.stdin(fs::File::open(&answer).unwrap())
+			.output().unwrap();
+		let error = String::from_utf8_lossy(&output.stderr);
+		assert_eq!(output.status.code(), Some(1), "{error}");
+		assert!(error.contains(expected), "{error}");
+		assert!(output.stdout.is_empty());
+		assert_eq!(home.report(), original);
+	}
+}
+
+#[test]
 fn single_word_thoughts_get_a_marker_but_other_thoughts_do_not() {
 	let home = TestHome::new();
 	home.run("today", "  Synthetic  \n");
@@ -143,15 +203,40 @@ fn reference_titles_and_angle_destinations_get_a_marker() {
 		("Word two words", false),
 		("Word \"unfinished", false),
 		("Word 'one' 'two'", false),
-		("bad) \"title\"", false),
-		("bad( \"title\"", false),
-		("<some <path>", false),
+		("bad) \"title\"", true),
+		("bad( \"title\"", true),
+		("<some <path>", true),
 		("<some path> trailing words", false),
+		("More words)", true),
+		("More words\"", true),
+		("More words'", true),
+		(r"More words \(escaped title)", true),
+		(r"<unfinished path \", true),
+		("ordinary words", false),
+		("A longer thought (good)", false),
 	];
 	for (thought, needs_marker) in cases {
 		let home = TestHome::new();
 		home.run("today", &format!("{thought}\n"));
 		let suffix = if needs_marker { " &" } else { "" };
 		assert!(home.report().ends_with(&format!("]: {thought}{suffix}\n")), "{thought}: {}", home.report());
+	}
+}
+
+#[test]
+fn multiline_reference_titles_are_broken_when_the_thought_is_appended() {
+	for (first, second) in [
+		("Somelink (Very long", "longer title)"),
+		("Somelink \"Very long", "longer title\""),
+		("Somelink 'Very long", "longer title'"),
+		("Somelink (Very long", r"longer \(escaped title)"),
+	] {
+		let home = TestHome::new();
+		home.run("today", &format!("{first}\n"));
+		let initial = home.report();
+		home.run("thought", &format!("{second}\n"));
+		let report = home.report();
+		assert!(report.starts_with(&initial));
+		assert!(report.ends_with(&format!("]: {second} &\n")), "{report}");
 	}
 }

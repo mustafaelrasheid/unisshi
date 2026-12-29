@@ -2,10 +2,11 @@ mod args;
 mod utils;
 mod template;
 
+use std::collections::HashSet;
 use std::fs::{write, read_to_string, create_dir_all};
 use std::env::var;
 use std::process::exit;
-use std::io::Error as IOError;
+use std::io::{Error as IOError, ErrorKind};
 use chrono::Local;
 use clap::Parser;
 use crate::args::{Cli, Commands};
@@ -76,73 +77,29 @@ fn handle_queries(queries: Option<&[Query]>, report: &mut String) {
 	report.push_str("\n");
 }
 
-fn delimited_end(text: &str, open: char, close: char) -> Option<usize> {
-	let mut chars = text.char_indices().peekable();
-	if chars.next()?.1 != open {
-		return None;
-	}
-
-	while let Some((index, ch)) = chars.next() {
-		if ch == '\\' && chars.peek().is_some_and(|(_, next)| next.is_ascii_punctuation()) {
-			chars.next();
-		} else if ch == close {
-			return Some(index + ch.len_utf8());
-		} else if ch == open {
-			return None;
-		}
-	}
-	return None;
-}
-
-fn reference_destination_end(text: &str) -> Option<usize> {
-	if text.starts_with('<') {
-		return delimited_end(text, '<', '>');
-	}
-	let mut chars = text.char_indices().peekable();
-	let mut depth = 0;
-	while let Some((index, ch)) = chars.next() {
-		if ch.is_whitespace() {
-			return (depth == 0 && index > 0).then_some(index);
-		}
-		if ch.is_ascii_control() {
-			return None;
-		}
-		if ch == '\\' && chars.peek().is_some_and(|(_, next)| next.is_ascii_punctuation()) {
-			chars.next();
-		} else if ch == '(' {
-			depth += 1;
-		} else if ch == ')' {
-			if depth == 0 {
-				return None;
-			}
-			depth -= 1;
-		}
-	}
-	return (depth == 0).then_some(text.len());
-}
-
 fn thought_needs_marker(text: &str) -> bool {
-	if text.split_whitespace().count() == 1 {
+	if !text.contains([' ', '\t']) || (text.starts_with('<') && text.ends_with('\\')) {
 		return true;
 	}
-	let Some(end) = reference_destination_end(text) else {
-		return false;
+	let destination = if let Some(open) = match text.chars().last() {
+		Some(')') => Some('('),
+		Some('"') => Some('"'),
+		Some('\'') => Some('\''),
+		_ => None,
+	} {
+		let before_close = &text[..text.len() - 1];
+		let Some((index, _)) = before_close.char_indices().rev().find(|&(index, ch)| {
+			ch == open && before_close[..index].bytes().rev()
+				.take_while(|&byte| byte == b'\\').count() % 2 == 0
+		}) else {
+			return true;
+		};
+		before_close[..index].trim_end_matches([' ', '\t'])
+	} else {
+		text
 	};
-	let rest = &text[end..];
-	if rest.is_empty() {
-		return true;
-	}
-	if !rest.starts_with(char::is_whitespace) {
-		return false;
-	}
-	let title = rest.trim();
-	let (open, close) = match title.chars().next() {
-		Some('"') => ('"', '"'),
-		Some('\'') => ('\'', '\''),
-		Some('(') => ('(', ')'),
-		_ => return false,
-	};
-	return delimited_end(title, open, close) == Some(title.len());
+	return (!destination.is_empty() && !destination.contains([' ', '\t']))
+		|| (destination.starts_with('<') && destination.ends_with('>'));
 }
 
 fn get_thought() -> Option<String> {
@@ -168,16 +125,22 @@ fn handle_thought(report: &mut String) {
 }
 
 fn get_template(diary_dir: &str) -> Option<Template> {
-	if let Ok(val) = &read_to_string(
-		&format!("{}/template.json", diary_dir)
-	) {
-		return serde_json::from_value(
-			serde_json::from_str(val)
-				.expect_or_exit("Failed to parse template file due to {}")
-		).expect_or_exit("Failed to use template file due to {}");
-	} else {
-		return None;
+	let contents = match read_to_string(format!("{diary_dir}/template.json")) {
+		Err(error) if error.kind() == ErrorKind::NotFound => return None,
+		result => result.expect_or_exit("Failed to read template file"),
 	};
+	let template: Option<Template> = serde_json::from_str(&contents)
+		.expect_or_exit("Failed to parse template file");
+	if let Some(Template { checks: Some(checks), .. }) = &template {
+		let mut seen = HashSet::new();
+		for check in checks {
+			let item = check.item.trim();
+			if !seen.insert(item) {
+				eprintln!("Warning: duplicate check item {item:?} in template.json");
+			}
+		}
+	}
+	template
 }
 
 fn get_report(diary_dir: &str, current_date: &str) -> Result<String, IOError> {
