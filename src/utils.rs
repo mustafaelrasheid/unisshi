@@ -31,18 +31,18 @@ pub fn input_y_or_n(prompt: &str, default: bool) -> Result<bool, Box<dyn Error>>
 	loop {
 		match input(&formatted_prompt) {
 			Ok(text) => {
-				match text.as_str() {
-					"y" | "Y" => {
+				match text.to_ascii_lowercase().as_str() {
+					"y" | "yes" => {
 						return Ok(true);
 					},
-					"N" | "n" => {
+					"n" | "no" => {
 						return Ok(false);
 					},
-					"" | "D" | "d" => {
+					"" | "d" => {
 						return Ok(default);
 					},
-					result => {
-						eprintln!("{} is incorrectly formatted", result);
+					_ => {
+						eprintln!("{} is incorrectly formatted", text);
 					}
 				}
 			},
