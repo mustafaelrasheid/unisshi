@@ -77,6 +77,30 @@ fn handle_queries(queries: Option<&[Query]>, report: &mut String) {
 	report.push_str("\n");
 }
 
+fn thought_needs_marker(text: &str) -> bool {
+	if !text.contains([' ', '\t']) || (text.starts_with('<') && text.ends_with('\\')) {
+		return true;
+	}
+	let destination = if let Some(open) = match text.chars().last() {
+		Some(')') => Some('('),
+		Some('"') => Some('"'),
+		Some('\'') => Some('\''),
+		_ => None,
+	} {
+		let before_close = &text[..text.len() - 1];
+		let Some((index, _)) = before_close.char_indices().rev().find(|&(index, ch)| {
+			ch == open && !before_close[..index].ends_with('\\')
+		}) else {
+			return true;
+		};
+		before_close[..index].trim_end_matches([' ', '\t'])
+	} else {
+		text
+	};
+	return (!destination.is_empty() && !destination.contains([' ', '\t']))
+		|| (destination.starts_with('<') && destination.ends_with('>'));
+}
+
 fn get_thought() -> Option<String> {
 	let text = input("Any thoughts?")
 		.expect_or_exit("Failed to get input");
@@ -86,7 +110,8 @@ fn get_thought() -> Option<String> {
 	let timestamp = Local::now()
 		.format("%H:%M")
 		.to_string();
-	let result = format!("[{}]: {}\n", timestamp, text);
+	let suffix = if thought_needs_marker(&text) { " &" } else { "" };
+	let result = format!("[{}]: {}{}\n", timestamp, text, suffix);
 
 	return Some(result);
 }

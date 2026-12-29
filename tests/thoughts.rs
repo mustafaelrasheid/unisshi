@@ -159,3 +159,87 @@ fn invalid_templates_do_not_overwrite_todays_report() {
 		assert_eq!(home.report(), original);
 	}
 }
+
+#[test]
+fn single_word_thoughts_get_a_marker_but_other_thoughts_do_not() {
+	let home = TestHome::new();
+	home.run("today", "  Synthetic  \n");
+	let initial = home.report();
+	home.run("thought", "Another\n");
+	home.run("thought", "&\n");
+	home.run("thought", "Already &\n");
+	home.run("thought", "Two\twords\n");
+	home.run("thought", "A multi-word entry & note\n");
+
+	let report = home.report();
+	assert!(report.starts_with(&initial));
+	let lines: Vec<_> = report.lines().skip(1).collect();
+	let expected = ["Synthetic &", "Another &", "& &", "Already &", "Two\twords", "A multi-word entry & note"];
+	assert_eq!(lines.len(), expected.len());
+	for (line, expected) in lines.iter().zip(expected) {
+		let entry = line.strip_prefix("[").expect("timestamp format should be unchanged");
+		let (timestamp, thought) = entry.split_once("]: ").unwrap();
+		assert_eq!(timestamp.len(), 5);
+		assert_eq!(&timestamp[2..3], ":");
+		assert_eq!(thought, expected);
+	}
+}
+
+#[test]
+fn reference_titles_and_angle_destinations_get_a_marker() {
+	let cases = [
+		("Something (good)", true),
+		("Really \"not\"", true),
+		("Copy 'cat'", true),
+		("URL  \"Optional Title Here\"", true),
+		("Word\t(title)", true),
+		(r#"Word "a \"quote\" here""#, true),
+		(r"Word (escaped \(title\))", true),
+		("<some path>", true),
+		("<some path> 'Title here'", true),
+		("http://example.com/(a) \"Title\"", true),
+		("Word (nested (title))", false),
+		("Word \"title\" trailing", false),
+		("Word two words", false),
+		("Word \"unfinished", false),
+		("Word 'one' 'two'", false),
+		("bad) \"title\"", true),
+		("bad( \"title\"", true),
+		("<some <path>", true),
+		("<some path> trailing words", false),
+		("More words)", true),
+		("More words\"", true),
+		("More words'", true),
+		(r"More words \(escaped title)", true),
+		(r"More words \\(escaped title)", true),
+		(r#"More words \\"escaped title""#, true),
+		(r"More words \\'escaped title'", true),
+		(r"<unfinished path \", true),
+		("ordinary words", false),
+		("A longer thought (good)", false),
+	];
+	for (thought, needs_marker) in cases {
+		let home = TestHome::new();
+		home.run("today", &format!("{thought}\n"));
+		let suffix = if needs_marker { " &" } else { "" };
+		assert!(home.report().ends_with(&format!("]: {thought}{suffix}\n")), "{thought}: {}", home.report());
+	}
+}
+
+#[test]
+fn multiline_reference_titles_are_broken_when_the_thought_is_appended() {
+	for (first, second) in [
+		("Somelink (Very long", "longer title)"),
+		("Somelink \"Very long", "longer title\""),
+		("Somelink 'Very long", "longer title'"),
+		("Somelink (Very long", r"longer \(escaped title)"),
+	] {
+		let home = TestHome::new();
+		home.run("today", &format!("{first}\n"));
+		let initial = home.report();
+		home.run("thought", &format!("{second}\n"));
+		let report = home.report();
+		assert!(report.starts_with(&initial));
+		assert!(report.ends_with(&format!("]: {second} &\n")), "{report}");
+	}
+}
