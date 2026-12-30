@@ -4,7 +4,7 @@ mod template;
 
 use std::collections::HashSet;
 use std::fs::{write, read_to_string, create_dir_all};
-use std::env::var;
+use std::path::Path;
 use std::process::exit;
 use std::io::{Error as IOError, ErrorKind};
 use chrono::Local;
@@ -123,8 +123,8 @@ fn handle_thought(report: &mut String) {
 	}
 }
 
-fn get_template(diary_dir: &str) -> Option<Template> {
-	let contents = match read_to_string(format!("{diary_dir}/template.json")) {
+fn get_template(diary_dir: &Path) -> Option<Template> {
+	let contents = match read_to_string(diary_dir.join("template.json")) {
 		Err(error) if error.kind() == ErrorKind::NotFound => return None,
 		result => result.expect_or_exit("Failed to read template file"),
 	};
@@ -142,25 +142,24 @@ fn get_template(diary_dir: &str) -> Option<Template> {
 	template
 }
 
-fn get_report(diary_dir: &str, current_date: &str) -> Result<String, IOError> {
+fn get_report(diary_dir: &Path, current_date: &str) -> Result<String, IOError> {
 	return read_to_string(
-		&format!("{}/{}.md", &diary_dir, &current_date)
+		diary_dir.join(format!("{current_date}.md"))
 	);
 }
 
-fn write_report(report: &str, diary_dir: &str, current_date: &str) -> Result<(), IOError> {
+fn write_report(report: &str, diary_dir: &Path, current_date: &str) -> Result<(), IOError> {
 	return write(
-		&format!("{}/{}.md", &diary_dir, &current_date),
+		diary_dir.join(format!("{current_date}.md")),
 		&report
 	);
 }
 
 fn main() {
 	let cli = Cli::parse();
-	let diary_dir = format!(
-		"{}/diary",
-		var("HOME").expect("No HOME dir was set")
-	);
+	let diary_dir = dirs::home_dir()
+		.expect_or_exit("Unable to determine home directory")
+		.join("diary");
 	let current_date = Local::now()
 		.format("%Y-%m-%d")
 		.to_string();
