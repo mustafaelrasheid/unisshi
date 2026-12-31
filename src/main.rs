@@ -3,10 +3,10 @@ mod utils;
 mod template;
 
 use std::collections::HashSet;
-use std::fs::{write, read_to_string, create_dir_all};
+use std::fs::{write, read_to_string, create_dir_all, symlink_metadata, File};
 use std::path::Path;
 use std::process::exit;
-use std::io::{Error as IOError, ErrorKind};
+use std::io::{Error as IOError, ErrorKind, Write};
 use chrono::Local;
 use clap::Parser;
 use crate::args::{Cli, Commands};
@@ -155,6 +155,11 @@ fn write_report(report: &str, diary_dir: &Path, current_date: &str) -> Result<()
 	);
 }
 
+fn refuse_overwrite() -> ! {
+	eprintln!("A report already exists. --overwrite bypasses this.");
+	exit(1);
+}
+
 fn main() {
 	let cli = Cli::parse();
 	let diary_dir = dirs::home_dir()
@@ -168,18 +173,34 @@ fn main() {
 	match cli.command {
 		Commands::Today { overwrite } => {
 			let mut report = String::new();
+			let report_path = diary_dir.join(format!("{current_date}.md"));
 
-			if !get_report(&diary_dir, &current_date).ok().is_none() && !overwrite {
-				eprintln!("A report already exists. --overwrite bypasses this.");
-				exit(1);
+			if !overwrite {
+				match symlink_metadata(&report_path) {
+					Ok(_) => refuse_overwrite(),
+					Err(error) if error.kind() == ErrorKind::NotFound => (),
+					Err(error) => {
+						eprintln!("Failed to check today's diary: {error}");
+						exit(1);
+					}
+				}
 			}
 			if let Some(template) = get_template(&diary_dir) {
 				handle_checks(template.checks.as_deref(), &mut report);
 				handle_queries(template.queries.as_deref(), &mut report);
 			}
 			handle_thought(&mut report);
-			write_report(&report, &diary_dir, &current_date)
-				.expect_or_exit("Failed to write today's diary");
+			if overwrite {
+				write_report(&report, &diary_dir, &current_date)
+					.expect_or_exit("Failed to write today's diary");
+			} else {
+				let mut file = match File::create_new(&report_path) {
+					Err(error) if error.kind() == ErrorKind::AlreadyExists => refuse_overwrite(),
+					result => result.expect_or_exit("Failed to write today's diary"),
+				};
+				file.write_all(report.as_bytes())
+					.expect_or_exit("Failed to write today's diary");
+			}
 		},
 		Commands::Thought => {
 			let mut report = get_report(&diary_dir, &current_date)
