@@ -193,7 +193,7 @@ fn main() {
 			write_report(&report, &diary_dir, &current_date)
 				.expect_or_exit("Failed to write today's diary");
 		},
-		Commands::Recheck => {
+		Commands::Recheck { full } => {
 			let mut buffer = String::new();
 			let template = get_template(&diary_dir)
 				.expect_or_exit("No template config was found");
@@ -207,20 +207,24 @@ fn main() {
 			}
 			let (first, rest) = report.split_once("\n\n")
 				.expect_or_exit("Invalid report format: no separator");
-			let checks = first
-				.split("\n")
-				.filter_map(|line| line.strip_prefix("[ ] "))
-				.map(str::trim)
-				.map(|check|
-					template_checks
-						.iter()
-						.find(|entry| entry.item.trim() == check)
-						.expect_or_exit("Couldn't match report checks to template checks")
-						.clone()
-				)
-				.collect::<Vec<Check>>();
+			let checks = if full {
+				template_checks
+			} else {
+				first
+					.split("\n")
+					.filter_map(|line| line.strip_prefix("[ ] "))
+					.map(str::trim)
+					.map(|check|
+						template_checks
+							.iter()
+							.find(|entry| entry.item.trim() == check)
+							.expect_or_exit("Couldn't match report checks to template checks")
+							.clone()
+					)
+					.collect::<Vec<Check>>()
+			};
 
-			if checks.is_empty() {
+			if checks.is_empty() && !full {
 				println!("All checks covered.");
 			} else {
 				handle_checks(Some(checks.as_ref()), &mut buffer);

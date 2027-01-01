@@ -8,6 +8,8 @@ the day, and log internal thoughts in easy-to-map formats.
 - `unisshi thought`: asks you for your current thought and adds it to
    your day report.
 - `unisshi recheck`: asks you the checks you missed.
+- `unisshi recheck --full`: asks every check in the current template, including
+  previously completed checks. Updates only the Checks section of today's report.
 
 ## Configuration
 - All your diaries would be placed in `~/diary/`. Optionally, you can
