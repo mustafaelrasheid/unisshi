@@ -23,5 +23,8 @@ pub enum Commands {
 	#[command(about = "asks you for your current thought and adds it to your day report.")]
 	Thought,
 	#[command(about = "asks you the checks you missed.")]
-	Recheck,
+	Recheck {
+		#[arg(long, help = "Revisit all template checks, including completed checks")]
+		full: bool
+	},
 }
