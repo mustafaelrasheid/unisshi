@@ -9,6 +9,9 @@ use clap::{Parser, Subcommand};
 	long_about = None
 )]
 pub struct Cli {
+	#[arg(long, global = true, default_value_t = 0, allow_negative_numbers = true,
+		help = "Select a report days back (0: today, 1: yesterday, negative: future)")]
+	pub rewind: i64,
 	#[command(subcommand)]
 	pub command: Commands,
 }
@@ -17,7 +20,7 @@ pub struct Cli {
 pub enum Commands {
 	#[command(about = "asks you for information about your day.")]
 	Today {
-		#[arg(long, help = "Replace today's report if it already exists")]
+		#[arg(long, help = "Replace the selected day's report if it already exists")]
 		overwrite: bool
 	},
 	#[command(about = "asks you for your current thought and adds it to your day report.")]

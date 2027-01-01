@@ -7,7 +7,7 @@ use std::fs::{write, read_to_string, create_dir_all, symlink_metadata, File};
 use std::path::Path;
 use std::process::exit;
 use std::io::{Error as IOError, ErrorKind, Write};
-use chrono::Local;
+use chrono::{Days, Local, NaiveDate};
 use clap::Parser;
 use crate::args::{Cli, Commands};
 use crate::template::{Template, Check, Query};
@@ -142,15 +142,15 @@ fn get_template(diary_dir: &Path) -> Option<Template> {
 	template
 }
 
-fn get_report(diary_dir: &Path, current_date: &str) -> Result<String, IOError> {
+fn get_report(diary_dir: &Path, report_date: &str) -> Result<String, IOError> {
 	return read_to_string(
-		diary_dir.join(format!("{current_date}.md"))
+		diary_dir.join(format!("{report_date}.md"))
 	);
 }
 
-fn write_report(report: &str, diary_dir: &Path, current_date: &str) -> Result<(), IOError> {
+fn write_report(report: &str, diary_dir: &Path, report_date: &str) -> Result<(), IOError> {
 	return write(
-		diary_dir.join(format!("{current_date}.md")),
+		diary_dir.join(format!("{report_date}.md")),
 		&report
 	);
 }
@@ -160,27 +160,40 @@ fn refuse_overwrite() -> ! {
 	exit(1);
 }
 
+fn rewound_date(today: NaiveDate, rewind: i64) -> Option<NaiveDate> {
+	let days = Days::new(rewind.unsigned_abs());
+	if rewind < 0 {
+		today.checked_add_days(days)
+	} else {
+		today.checked_sub_days(days)
+	}
+}
+
 fn main() {
 	let cli = Cli::parse();
+	let report_date = rewound_date(Local::now().date_naive(), cli.rewind)
+		.expect_or_exit("Rewind selects a date outside the supported calendar range")
+		.format("%Y-%m-%d")
+		.to_string();
+	if cli.rewind < 0 {
+		eprintln!("Warning: negative --rewind selects a future date ({report_date}).");
+	}
 	let diary_dir = dirs::home_dir()
 		.expect_or_exit("Unable to determine home directory")
 		.join("diary");
-	let current_date = Local::now()
-		.format("%Y-%m-%d")
-		.to_string();
 
 	create_dir_all(&diary_dir).expect_or_exit("Failed to initalize diary dir");
 	match cli.command {
 		Commands::Today { overwrite } => {
 			let mut report = String::new();
-			let report_path = diary_dir.join(format!("{current_date}.md"));
+			let report_path = diary_dir.join(format!("{report_date}.md"));
 
 			if !overwrite {
 				match symlink_metadata(&report_path) {
 					Ok(_) => refuse_overwrite(),
 					Err(error) if error.kind() == ErrorKind::NotFound => (),
 					Err(error) => {
-						eprintln!("Failed to check today's diary: {error}");
+						eprintln!("Failed to check the selected day's diary: {error}");
 						exit(1);
 					}
 				}
@@ -191,28 +204,28 @@ fn main() {
 			}
 			handle_thought(&mut report);
 			if overwrite {
-				write_report(&report, &diary_dir, &current_date)
-					.expect_or_exit("Failed to write today's diary");
+				write_report(&report, &diary_dir, &report_date)
+					.expect_or_exit("Failed to write the selected day's diary");
 			} else {
 				let mut file = match File::create_new(&report_path) {
 					Err(error) if error.kind() == ErrorKind::AlreadyExists => refuse_overwrite(),
-					result => result.expect_or_exit("Failed to write today's diary"),
+					result => result.expect_or_exit("Failed to write the selected day's diary"),
 				};
 				file.write_all(report.as_bytes())
-					.expect_or_exit("Failed to write today's diary");
+					.expect_or_exit("Failed to write the selected day's diary");
 			}
 		},
 		Commands::Thought => {
-			let mut report = get_report(&diary_dir, &current_date)
-				.expect_or_exit("Unable to find today's report");
+			let mut report = get_report(&diary_dir, &report_date)
+				.expect_or_exit("Unable to find the selected day's report");
 			let Some(thought) = get_thought() else {
 				println!("No thought to save.");
 				return;
 			};
 
 			report.push_str(&thought);
-			write_report(&report, &diary_dir, &current_date)
-				.expect_or_exit("Failed to write today's diary");
+			write_report(&report, &diary_dir, &report_date)
+				.expect_or_exit("Failed to write the selected day's diary");
 		},
 		Commands::Recheck { full } => {
 			let mut buffer = String::new();
@@ -220,8 +233,8 @@ fn main() {
 				.expect_or_exit("No template config was found");
 			let template_checks = template.checks
 				.expect_or_exit("Template has no checks field");
-			let report = get_report(&diary_dir, &current_date)
-				.expect_or_exit("Unable to find today's report");
+			let report = get_report(&diary_dir, &report_date)
+				.expect_or_exit("Unable to find the selected day's report");
 			if !report.starts_with("## Checks") {
 				eprintln!("No checks section found in report");
 				exit(1);
@@ -250,9 +263,37 @@ fn main() {
 			} else {
 				handle_checks(Some(checks.as_ref()), &mut buffer);
 				buffer.push_str(rest);
-				write_report(&buffer, &diary_dir, &current_date)
-					.expect_or_exit("Failed to write today's diary");
+				write_report(&buffer, &diary_dir, &report_date)
+					.expect_or_exit("Failed to write the selected day's diary");
 			}
 		}
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn rewind_uses_calendar_days() {
+		let today = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
+		assert_eq!(rewound_date(today, 0), Some(today));
+		assert_eq!(rewound_date(today, 1), NaiveDate::from_ymd_opt(2024, 2, 29));
+		assert_eq!(rewound_date(today, 2), NaiveDate::from_ymd_opt(2024, 2, 28));
+		assert_eq!(rewound_date(today, -1), NaiveDate::from_ymd_opt(2024, 3, 2));
+		assert_eq!(
+			rewound_date(NaiveDate::from_ymd_opt(2024, 12, 31).unwrap(), -1),
+			NaiveDate::from_ymd_opt(2025, 1, 1)
+		);
+	}
+
+	#[test]
+	fn rewind_rejects_out_of_range_dates() {
+		let today = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
+		assert_eq!(rewound_date(today, i64::MIN), None);
+		assert_eq!(rewound_date(today, i64::MAX), None);
+		assert_eq!(rewound_date(NaiveDate::MIN, 1), None);
+		assert_eq!(rewound_date(NaiveDate::MAX, -1), None);
 	}
 }
