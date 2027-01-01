@@ -25,3 +25,31 @@ the day, and log internal thoughts in easy-to-map formats.
 - Unknown or duplicate fields in the template, checks or queries are errors.
   If the template cannot be read or parsed, `today` and `recheck` stop before
   changing the report. You can still run `today` without a template file.
+
+
+## Report
+This is especially an odd one relative to other normal diaries, but getting
+used to it is not a troublesome matter.
+**Example**:
+```
+## Checks
+All checks covered.
+
+## Queries
+Mood: happy unengaged.
+
+## Thoughts
+[09:45]: I'm feeling dizzy!
+[09:50]: Do I need to get more coffee?
+```
+There are basically three sections
+(or fewer, depending on your `template.json` configuration):
+- `Checks`: A list of everything unfinished, or `All checks covered` if you
+  finished all your checks. An unfinished check starts with `[ ]` and, once
+  marked done with `recheck`, disappears.
+- `Queries`: A list of all queries, and their answers, separated by a colon.
+- `Thoughts`: A list of all your thoughts, appended in order of being written,
+  with the first part being the hour they're written in, and the second part
+  being the thought itself. Although you might think your thoughts would be
+  reference link definitions, no, they wouldn't. The inspiration for this format
+  stems from how loggers in a lot of software work.
