@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -34,13 +34,17 @@ impl TestHome {
 		output
 	}
 
-	fn report(&self) -> String {
+	fn report_path(&self) -> PathBuf {
 		let files: Vec<_> = fs::read_dir(self.0.join("diary")).unwrap()
 			.map(|entry| entry.unwrap().path())
 			.filter(|path| path.extension().is_some_and(|ext| ext == "md"))
 			.collect();
 		assert_eq!(files.len(), 1);
-		fs::read_to_string(&files[0]).unwrap()
+		files.into_iter().next().unwrap()
+	}
+
+	fn report(&self) -> String {
+		fs::read_to_string(self.report_path()).unwrap()
 	}
 }
 
@@ -99,6 +103,60 @@ fn today_reports_failure_when_it_refuses_to_overwrite() {
 	assert_eq!(home.report(), original);
 	assert!(String::from_utf8_lossy(&output.stderr).contains("--overwrite"));
 	assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
+fn today_preserves_invalid_utf8_unless_overwrite_is_explicit() {
+	let home = TestHome::new();
+	home.run("today", "Original synthetic entry\n");
+	let path = home.report_path();
+	let original = b"\xffexisting report\x00";
+	fs::write(&path, original).unwrap();
+	let answer = home.0.join("answer");
+	fs::write(&answer, "Replacement synthetic entry\n").unwrap();
+	let run = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_unisshi"))
+		.args(args)
+		.env_clear()
+		.env("HOME", &home.0)
+		.stdin(fs::File::open(&answer).unwrap())
+		.output().unwrap();
+
+	let refused = run(&["today"]);
+	assert_eq!(fs::read(&path).unwrap(), original);
+	assert_eq!(refused.status.code(), Some(1));
+	assert!(refused.stdout.is_empty());
+	assert_eq!(refused.stderr, b"A report already exists. --overwrite bypasses this.\n");
+
+	let overwritten = run(&["today", "--overwrite"]);
+	assert!(overwritten.status.success(), "{}", String::from_utf8_lossy(&overwritten.stderr));
+	assert!(home.report().ends_with("]: Replacement synthetic entry\n"));
+}
+
+#[test]
+fn today_preserves_a_report_created_while_waiting_for_input() {
+	let home = TestHome::new();
+	home.run("today", "Original synthetic entry\n");
+	let path = home.report_path();
+	fs::remove_file(&path).unwrap();
+
+	let mut child = Command::new(env!("CARGO_BIN_EXE_unisshi"))
+		.arg("today")
+		.env_clear()
+		.env("HOME", &home.0)
+		.stdin(Stdio::piped())
+		.stdout(Stdio::piped())
+		.stderr(Stdio::piped())
+		.spawn().unwrap();
+	let mut prompt = [0; b"Any thoughts?\n> ".len()];
+	child.stdout.take().unwrap().read_exact(&mut prompt).unwrap();
+	assert_eq!(&prompt, b"Any thoughts?\n> ");
+	let original = b"Another process wrote this report.\n";
+	fs::write(&path, original).unwrap();
+	child.stdin.take().unwrap().write_all(b"Replacement synthetic entry\n").unwrap();
+	let output = child.wait_with_output().unwrap();
+	assert_eq!(fs::read(&path).unwrap(), original);
+	assert_eq!(output.status.code(), Some(1));
+	assert_eq!(output.stderr, b"A report already exists. --overwrite bypasses this.\n");
 }
 
 #[test]
