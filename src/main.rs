@@ -142,15 +142,15 @@ fn get_template(diary_dir: &Path) -> Option<Template> {
 	template
 }
 
-fn get_report(diary_dir: &Path, report_date: &str) -> Result<String, IOError> {
+fn get_report(diary_dir: &Path, current_date: &str) -> Result<String, IOError> {
 	return read_to_string(
-		diary_dir.join(format!("{report_date}.md"))
+		diary_dir.join(format!("{current_date}.md"))
 	);
 }
 
-fn write_report(report: &str, diary_dir: &Path, report_date: &str) -> Result<(), IOError> {
+fn write_report(report: &str, diary_dir: &Path, current_date: &str) -> Result<(), IOError> {
 	return write(
-		diary_dir.join(format!("{report_date}.md")),
+		diary_dir.join(format!("{current_date}.md")),
 		&report
 	);
 }
