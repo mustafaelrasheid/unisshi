@@ -20,7 +20,7 @@ pub struct Cli {
 pub enum Commands {
 	#[command(about = "asks you for information about your day.")]
 	Today {
-		#[arg(long, help = "Replace the selected day's report if it already exists")]
+		#[arg(long, help = "Back up the selected day's existing report before replacing it")]
 		overwrite: bool
 	},
 	#[command(about = "asks you for your current thought and adds it to your day report.")]

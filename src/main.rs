@@ -3,7 +3,7 @@ mod utils;
 mod template;
 
 use std::collections::HashSet;
-use std::fs::{write, read_to_string, create_dir_all, symlink_metadata, File};
+use std::fs::{write, read_to_string, create_dir_all, symlink_metadata, read_dir, hard_link, remove_file, File};
 use std::path::Path;
 use std::process::exit;
 use std::io::{Error as IOError, ErrorKind, Write};
@@ -155,6 +155,58 @@ fn write_report(report: &str, diary_dir: &Path, current_date: &str) -> Result<()
 	);
 }
 
+fn next_backup_number(diary_dir: &Path, current_date: &str) -> Result<u64, IOError> {
+	let first_name = format!("{current_date}.md~");
+	let numbered_prefix = format!("{current_date}.md.");
+	let mut next = 0;
+	for entry in read_dir(diary_dir)? {
+		let name = entry?.file_name();
+		let Some(name) = name.to_str() else { continue; };
+		let number = if name == first_name {
+			0
+		} else {
+			let Some(number) = name.strip_prefix(&numbered_prefix)
+				.and_then(|name| name.strip_suffix('~')) else { continue; };
+			let Ok(number) = number.parse::<u64>() else { continue; };
+			number
+		};
+		next = next.max(number.checked_add(1)
+			.ok_or_else(|| IOError::other("Backup number exhausted"))?);
+	}
+	return Ok(next);
+}
+
+fn backup_report(diary_dir: &Path, current_date: &str) -> Result<(), IOError> {
+	let report_path = diary_dir.join(format!("{current_date}.md"));
+	match symlink_metadata(&report_path) {
+		Ok(metadata) if metadata.is_file() => (),
+		Ok(_) => return Err(IOError::new(ErrorKind::InvalidInput, "Report is not a regular file")),
+		Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+		Err(error) => return Err(error),
+	}
+	let mut number = next_backup_number(diary_dir, current_date)?;
+	loop {
+		let name = if number == 0 {
+			format!("{current_date}.md~")
+		} else {
+			format!("{current_date}.md.{number}~")
+		};
+		let backup_path = diary_dir.join(name);
+		match hard_link(&report_path, &backup_path) {
+			Ok(()) => {
+				remove_file(&report_path)?;
+				println!("Previous report saved to {}", backup_path.display());
+				return Ok(());
+			},
+			Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+				number = number.checked_add(1)
+					.ok_or_else(|| IOError::other("Backup number exhausted"))?;
+			},
+			Err(error) => return Err(error),
+		}
+	}
+}
+
 fn refuse_overwrite() -> ! {
 	eprintln!("A report already exists. --overwrite bypasses this.");
 	exit(1);
@@ -198,22 +250,22 @@ fn main() {
 					}
 				}
 			}
-			if let Some(template) = get_template(&diary_dir) {
+			let template = get_template(&diary_dir);
+			if overwrite {
+				backup_report(&diary_dir, &report_date)
+					.expect_or_exit("Failed to back up the selected day's diary");
+			}
+			if let Some(template) = template {
 				handle_checks(template.checks.as_deref(), &mut report);
 				handle_queries(template.queries.as_deref(), &mut report);
 			}
 			handle_thought(&mut report);
-			if overwrite {
-				write_report(&report, &diary_dir, &report_date)
-					.expect_or_exit("Failed to write the selected day's diary");
-			} else {
-				let mut file = match File::create_new(&report_path) {
-					Err(error) if error.kind() == ErrorKind::AlreadyExists => refuse_overwrite(),
-					result => result.expect_or_exit("Failed to write the selected day's diary"),
-				};
-				file.write_all(report.as_bytes())
-					.expect_or_exit("Failed to write the selected day's diary");
-			}
+			let mut file = match File::create_new(&report_path) {
+				Err(error) if error.kind() == ErrorKind::AlreadyExists && !overwrite => refuse_overwrite(),
+				result => result.expect_or_exit("Failed to write the selected day's diary"),
+			};
+			file.write_all(report.as_bytes())
+				.expect_or_exit("Failed to write the selected day's diary");
 		},
 		Commands::Thought => {
 			let mut report = get_report(&diary_dir, &report_date)

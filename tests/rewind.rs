@@ -163,6 +163,47 @@ fn negative_rewind_warns_and_zero_is_today() {
 }
 
 #[test]
+fn overwrite_backs_up_only_the_selected_rewind_date() {
+    let home = TestHome::new();
+    let today = home.now().date_naive();
+    fs::create_dir(home.diary()).unwrap();
+    fs::write(home.report(today), "current report").unwrap();
+    let today_backup = home.diary().join(format!("{today}.md~"));
+    fs::write(&today_backup, "current backup").unwrap();
+
+    for (rewind, date) in [
+        ("1", today.checked_sub_days(Days::new(1)).unwrap()),
+        ("-1", today.checked_add_days(Days::new(1)).unwrap()),
+    ] {
+        let report = home.report(date);
+        let first = home.diary().join(format!("{date}.md~"));
+        let second = home.diary().join(format!("{date}.md.1~"));
+        fs::write(&report, "selected original").unwrap();
+        fs::write(&first, "selected previous backup").unwrap();
+
+        home.success(
+            &["today", "--rewind", rewind, "--overwrite"],
+            "Replacement entry\n",
+        );
+        assert_eq!(
+            fs::read_to_string(&first).unwrap(),
+            "selected previous backup"
+        );
+        assert_eq!(fs::read_to_string(&second).unwrap(), "selected original");
+        assert!(
+            fs::read_to_string(&report)
+                .unwrap()
+                .contains("Replacement entry")
+        );
+        assert_eq!(
+            fs::read_to_string(home.report(today)).unwrap(),
+            "current report"
+        );
+        assert_eq!(fs::read_to_string(&today_backup).unwrap(), "current backup");
+    }
+}
+
+#[test]
 fn out_of_range_rewind_fails_before_creating_the_diary() {
     let home = TestHome::new();
     for rewind in [i64::MIN.to_string(), i64::MAX.to_string()] {
