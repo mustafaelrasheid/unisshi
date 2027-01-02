@@ -9,6 +9,17 @@ the day, and log internal thoughts in easy-to-map formats.
    your day report.
 - `unisshi recheck`: asks you the checks you missed.
 
+Use `--rewind <days>` with any of the three commands to select a different day's
+report. The default is `0` (today); `1` means yesterday, `2` means two days ago,
+and `-1` means tomorrow (with a warning).
+
+- `unisshi --rewind 1 today`: create yesterday's report.
+- `unisshi today --rewind 1 --overwrite`: back up yesterday's existing report
+  before replacing it. Backups use `.md~`, `.md.1~`, and so on.
+- `unisshi thought --rewind 1`: add a thought to yesterday's report. The thought
+  keeps the time of entry.
+- `unisshi recheck --rewind 1`: revisit yesterday's missed checks.
+
 ## Configuration
 - All your diaries would be placed in `~/diary/`. Optionally, you can
   create `~/diary/template.json` with contents `{}` to start.
